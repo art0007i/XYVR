@@ -258,11 +258,27 @@ public static class Scaffolding
             serialized = EncryptionOfSessionData.EncryptString(serialized, encryptionKey);
         }
         
-        // FIXME: If the disk is full, this WILL corrupt the data that already exists, causing irrepairable loss.
-        await File.WriteAllTextAsync(fileName, serialized, Encoding);
+        // Written to a temporary file first, so that a full disk or being killed mid-write does not corrupt the data that already exists.
+        await XYVRFiles.WriteAllTextSafelyAsync(fileName, serialized, Encoding);
         if (tableName != null)
         {
             _sqlite.SetString(tableName, serialized);
+        }
+    }
+
+    /// For the Join button of a server from a server file, where the user's own file names the protocol.
+    public static void DANGER_OpenJoinUrl(string url)
+    {
+        if (ServerFile.JoinUrlOrNull(url) == null) throw new Exception("Not a join URL. This must be caught by the caller, not here!");
+
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        {
+            Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
+        }
+        else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
+        {
+            // SECURITY: URL is an argument to xdg-open. Do not modify the code to pass it to a shell.
+            Process.Start("xdg-open", [url]);
         }
     }
 

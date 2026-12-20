@@ -190,6 +190,31 @@ public class LiveStatusMonitoring : IDisposable
         }
     }
 
+    /// After connecting again to a service, marks those it did not tell us about again as offline: they went away
+    /// while we could not hear it. This takes them out of their sessions, so that those don't stay around forever.
+    public async Task MarkUnconfirmedAsOffline(NamedApp namedApp, string callerInAppIdentifier, IReadOnlySet<string> confirmedInAppIdentifiers)
+    {
+        foreach (var update in GetAllUserData(namedApp))
+        {
+            // The list of contacts does not include ourselves.
+            if (update.callerInAppIdentifier != callerInAppIdentifier
+                || update.inAppIdentifier == callerInAppIdentifier
+                || confirmedInAppIdentifiers.Contains(update.inAppIdentifier)) continue;
+            
+            if (update.onlineStatus == OnlineStatus.Offline
+                && update.mainSession is not { knowledge: LiveUserSessionKnowledge.Known }
+                && update.multiSessionGuids.IsEmpty) continue;
+
+            await MergeUser(update with
+            {
+                trigger = "Reconnection",
+                onlineStatus = OnlineStatus.Offline,
+                mainSession = new ImmutableLiveUserSessionState { knowledge = LiveUserSessionKnowledge.Offline },
+                multiSessionGuids = []
+            });
+        }
+    }
+
     private ImmutableLiveSession? InternalRemoveParticipant(NamedApp namedApp, ImmutableParticipant usingParticipant)
     {
         if (usingParticipant is not { isKnown: true }) return null;
@@ -250,6 +275,14 @@ public class LiveStatusMonitoring : IDisposable
         if (_namedAppToInAppIdToSession[inputSession.namedApp].TryGetValue(inputSession.inAppSessionIdentifier, out var existingSession))
         {
             var modifiedSession = existingSession.value;
+            if (inputSession.isComplete)
+            {
+                modifiedSession = ImmutableNonIndexedLiveSession.MakeIndexed(inputSession) with
+                {
+                    guid = modifiedSession.guid,
+                    participants = modifiedSession.participants
+                };
+            }
             
             if (inputSession.inAppSessionName != null) modifiedSession = modifiedSession with { inAppSessionName = inputSession.inAppSessionName };
             if (inputSession.inAppVirtualSpaceName != null) modifiedSession = modifiedSession with { inAppVirtualSpaceName = inputSession.inAppVirtualSpaceName };
@@ -257,6 +290,7 @@ public class LiveStatusMonitoring : IDisposable
             if (inputSession.sessionCapacity != null) modifiedSession = modifiedSession with { sessionCapacity = inputSession.sessionCapacity };
             if (inputSession.currentAttendance != null) modifiedSession = modifiedSession with { currentAttendance = inputSession.currentAttendance };
             if (inputSession.thumbnailUrl != null) modifiedSession = modifiedSession with { thumbnailUrl = inputSession.thumbnailUrl };
+            if (inputSession.displayAddress != null) modifiedSession = modifiedSession with { displayAddress = inputSession.displayAddress };
             if (inputSession.isVirtualSpacePrivate != null) modifiedSession = modifiedSession with { isVirtualSpacePrivate = inputSession.isVirtualSpacePrivate };
             if (inputSession.ageGated != null) modifiedSession = modifiedSession with { ageGated = inputSession.ageGated };
             if (inputSession.markers != null) modifiedSession = modifiedSession with { markers = (ImmutableArray<LiveSessionMarker>)inputSession.markers };
